@@ -250,7 +250,7 @@ async function callAnthropic(apiKey, transcriptForUser) {
       // Haiku 5.5 with a forced tool skips thinking and under-annotated the
       // slimemold-active fixture (1 malformed finding against 15 on Haiku
       // 4.5). Adaptive thinking restored 7-8. Low effort keeps the largest
-      // fixture (29K chars) near 25s, inside the 60s timeout; medium took
+      // fixture (29K chars) near 25s, where medium took
       // about 45s. Thinking
       // can't be combined with a forced tool, so the call uses auto and
       // the NO_TOOL_USE_RESPONSE branch below catches a missed tool call.
@@ -261,7 +261,9 @@ async function callAnthropic(apiKey, transcriptForUser) {
         { role: 'user', content: transcriptForUser },
       ],
     }),
-    signal: AbortSignal.timeout(60_000),
+    // Haiku 5.5 with thinking took 67.8s on a 290K-char transcript (MAX_LENGTH
+    // is 300K) and 46.9s at 100K. 150s leaves room above that.
+    signal: AbortSignal.timeout(150_000),
   });
 
   if (!response.ok) {
