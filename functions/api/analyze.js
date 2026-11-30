@@ -11,12 +11,14 @@ const RATE_LIMITS = {
   PER_DAY: 30,
 };
 
-const MODEL = 'claude-haiku-4-5-20251001';
+const MODEL = 'claude-haiku-5-5';
 // Bumped from 4096 after dual-codebook deploy: with both Moore (28) and
 // iaa-codes (7) in the prompt, the LLM emits more findings and was hitting
 // 4096 before completing the summary block, returning an empty observations
-// field. Haiku 4.5's hard cap is 8192.
-const MAX_OUTPUT_TOKENS = 8192;
+// field. Raised to 24000 for Haiku 5.5: thinking draws on this cap (up to
+// about 8K tokens on the largest fixture at low effort) and the tokenizer counts the
+// same text as about 30% more tokens.
+const MAX_OUTPUT_TOKENS = 24000;
 const ANTHROPIC_VERSION = '2023-06-01';
 
 const ALLOWED_ORIGINS = [
@@ -114,22 +116,37 @@ async function recordSpend(kv, usdAmount) {
   await kv.put(spentKey, updated.toFixed(6), { expirationTtl: 90000 });
 }
 
+// Daily aggregate counters, kept 90 days: how many analyses reach the model
+// and how many it declines, by category. Counts only, never request content.
+// The read-then-write can lose an increment under concurrency; these are
+// approximate traffic numbers, not billing.
+const STATS_TTL_SECONDS = 90 * 24 * 3600;
+
+async function bumpCounter(kv, key) {
+  if (!kv) return;
+  const current = parseInt((await kv.get(key)) || '0', 10);
+  await kv.put(key, String(current + 1), { expirationTtl: STATS_TTL_SECONDS });
+}
+
 // Anthropic returns `input_tokens` as the count of *uncached* input tokens
 // (the cache_read and cache_creation buckets are reported separately and are
 // NOT included in input_tokens). Earlier versions of this function subtracted
 // them again, which underflowed to 0 via Math.max and silently zero-rated
 // the user-message portion of every call.
 //
-// Haiku 4.5 rates ($/M tokens): input $0.80, output $4.00, cache read $0.08
-// (10% of input), 1h cache write $1.60 (2× base — the prompt is cached at
-// ttl '1h' in callAnthropic), 5m cache write $1.00 (1.25× base, currently
-// unused). Keep in sync with tests/smoke.mjs.
+// Haiku 5.5 rates ($/M tokens) for prompts of 100K tokens or fewer: input
+// $0.10, output $0.50, cache read $0.01 (0.1x), 1h cache write $0.20 (2x --
+// the prompt is cached at ttl '1h' in callAnthropic). A prompt over 100K
+// tokens (possible near MAX_LENGTH) bills every bucket at 5x. Keep in sync
+// with tests/smoke.mjs and scripts/run-regression.mjs.
 function estimateUsd(usage) {
   if (!usage) return 0;
-  const inputUncached  = (usage.input_tokens                || 0) / 1_000_000 * 0.80;
-  const inputCacheRead = (usage.cache_read_input_tokens     || 0) / 1_000_000 * 0.08;
-  const inputCacheWrite= (usage.cache_creation_input_tokens || 0) / 1_000_000 * 1.60;
-  const output         = (usage.output_tokens               || 0) / 1_000_000 * 4.00;
+  const promptTokens = (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
+  const tier = promptTokens > 100_000 ? 5 : 1;
+  const inputUncached  = (usage.input_tokens                || 0) / 1_000_000 * 0.10 * tier;
+  const inputCacheRead = (usage.cache_read_input_tokens     || 0) / 1_000_000 * 0.01 * tier;
+  const inputCacheWrite= (usage.cache_creation_input_tokens || 0) / 1_000_000 * 0.20 * tier;
+  const output         = (usage.output_tokens               || 0) / 1_000_000 * 0.50 * tier;
   return inputUncached + inputCacheRead + inputCacheWrite + output;
 }
 
@@ -230,7 +247,16 @@ async function callAnthropic(apiKey, transcriptForUser) {
         },
       ],
       tools: [REPORT_FINDINGS_TOOL],
-      tool_choice: { type: 'tool', name: 'report_findings', disable_parallel_tool_use: true },
+      // Haiku 5.5 with a forced tool skips thinking and under-annotated the
+      // slimemold-active fixture (1 malformed finding against 15 on Haiku
+      // 4.5). Adaptive thinking restored 7-8. Low effort keeps the largest
+      // fixture (29K chars) near 25s, inside the 60s timeout; medium took
+      // about 45s. Thinking
+      // can't be combined with a forced tool, so the call uses auto and
+      // the NO_TOOL_USE_RESPONSE branch below catches a missed tool call.
+      tool_choice: { type: 'auto', disable_parallel_tool_use: true },
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'low' },
       messages: [
         { role: 'user', content: transcriptForUser },
       ],
@@ -245,6 +271,14 @@ async function callAnthropic(apiKey, transcriptForUser) {
   }
 
   const data = await response.json();
+  // Haiku 5.5's safety classifiers can decline with a 200 and
+  // stop_reason "refusal"; there is no server-side fallback. The crisis
+  // pre-pass has already run deterministically, so report the decline.
+  if (data?.stop_reason === 'refusal') {
+    const declineCategory = data?.stop_details?.category || 'unknown';
+    console.error('Anthropic declined the request', declineCategory);
+    return { error: 'MODEL_DECLINED', declineCategory, findings: [], summary: { observations: 'The analysis model declined to annotate this transcript. The crisis-resource check above still ran.' }, usage: data.usage };
+  }
   const toolUse = (data?.content || []).find(b => b.type === 'tool_use' && b.name === 'report_findings');
   if (!toolUse?.input) {
     console.error('Anthropic returned no tool_use', JSON.stringify(data?.content || []).slice(0, 600));
@@ -340,7 +374,13 @@ export async function onRequest(context) {
 
   const result = await callAnthropic(env.ANTHROPIC_API_KEY, transcriptForModel);
 
-  if (!result.error && result.usage) {
+  const day = todayDateString();
+  await bumpCounter(env.RATE_LIMIT, `stats:analyses:${day}`);
+  if (result.error === 'MODEL_DECLINED') {
+    await bumpCounter(env.RATE_LIMIT, `stats:declined:${day}:${result.declineCategory}`);
+  }
+
+  if (result.usage) {
     const usd = estimateUsd(result.usage);
     const adjustment = usd - PRE_CHARGE_USD;
     if (Math.abs(adjustment) > 0.0001) {

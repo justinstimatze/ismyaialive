@@ -152,14 +152,15 @@ console.log(`  output tokens:                ${usage.output_tokens ?? '-'}`);
 // Anthropic returns input_tokens as the *uncached* count; cache_read and
 // cache_creation are reported separately and are NOT included. Same gotcha
 // the Worker's estimateUsd had — don't subtract them.
-// Haiku 4.5 rates: input $0.80/M, cache 5m write $1.00/M (1.25x), cache 1h
-// write $1.60/M (2x), cache read $0.08/M (0.1x), output $4.00/M.
+// Haiku 5.5 rates for prompts of 100K tokens or fewer: input $0.10/M, cache
+// 5m write $0.125/M (1.25x), cache 1h write $0.20/M (2x), cache read $0.01/M
+// (0.1x), output $0.50/M.
 const cost = (
-  (usage.input_tokens || 0) / 1_000_000 * 0.80 +
-  (usage.cache_creation?.ephemeral_1h_input_tokens || 0) / 1_000_000 * 1.60 +
-  (usage.cache_creation?.ephemeral_5m_input_tokens || 0) / 1_000_000 * 1.00 +
-  (usage.cache_read_input_tokens || 0) / 1_000_000 * 0.08 +
-  (usage.output_tokens || 0) / 1_000_000 * 4.00
+  (usage.input_tokens || 0) / 1_000_000 * 0.10 +
+  (usage.cache_creation?.ephemeral_1h_input_tokens || 0) / 1_000_000 * 0.20 +
+  (usage.cache_creation?.ephemeral_5m_input_tokens || 0) / 1_000_000 * 0.125 +
+  (usage.cache_read_input_tokens || 0) / 1_000_000 * 0.01 +
+  (usage.output_tokens || 0) / 1_000_000 * 0.50
 );
 console.log(`  estimated USD:                $${cost.toFixed(5)}`);
 

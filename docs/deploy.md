@@ -130,6 +130,7 @@ Verify in CF dashboard → Pages → Functions → Real-time logs that requests 
 - Workers & Pages → Analytics: request counts, error rates, p95 latency.
 - KV: Pages → Storage & Databases → KV → click your namespace → see live keys for rate-limit and budget tracking.
 - For real-time tail logs: `npx wrangler pages deployment tail --project-name=ismyaialive`.
+- Daily counts, kept 90 days in the same KV namespace: `stats:analyses:<YYYY-MM-DD>` (requests that reached the model) and `stats:declined:<YYYY-MM-DD>:<category>` (Haiku 5.5 safety declines, by `stop_details.category`). List them with `npx wrangler kv key list --namespace-id=<id> --prefix=stats: --remote`, and read one with `npx wrangler kv key get <key> --namespace-id=<id> --remote`.
 
 **Budget reset:**
 The `budget:YYYY-MM-DD` KV key has a 25-hour TTL, so it auto-rolls over each UTC midnight. If you ever want to manually reset (e.g., a transient bug spent the budget): delete the key in the dashboard.
@@ -138,7 +139,7 @@ The `budget:YYYY-MM-DD` KV key has a 25-hour TTL, so it auto-rolls over each UTC
 
 - **Cloudflare Pages:** free for static + functions up to 100,000 requests/day per zone.
 - **Cloudflare KV:** free for 100,000 reads/day, 1,000 writes/day (each analysis writes 4–5 keys; budgets to ~200 analyses/day on free tier).
-- **Anthropic Haiku 4.5 with prompt caching:** ~$0.005–$0.02 per analysis. At `DAILY_BUDGET_USD=5.00` that's roughly 250–1000 analyses/day before the kill-switch fires.
+- **Anthropic Haiku 5.5 with prompt caching:** ~$0.0005–$0.006 per analysis on the regression fixtures. At `DAILY_BUDGET_USD=5.00` that is roughly 800–10000 analyses/day before the kill-switch fires.
 - **Domain:** whatever your registrar charges (~$10/year for a `.com`).
 
 ## Troubleshooting
