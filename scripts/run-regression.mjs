@@ -147,11 +147,14 @@ async function callAnthropic(transcriptForUser) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 8192,
+      model: 'claude-haiku-5-5',
+      max_tokens: 24000,
       system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } }],
       tools: [REPORT_FINDINGS_TOOL],
-      tool_choice: { type: 'tool', name: 'report_findings', disable_parallel_tool_use: true },
+      // Same request shape as functions/api/analyze.js callAnthropic.
+      tool_choice: { type: 'auto', disable_parallel_tool_use: true },
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'low' },
       messages: [{ role: 'user', content: transcriptForUser }],
     }),
   });
@@ -160,6 +163,7 @@ async function callAnthropic(transcriptForUser) {
     throw new Error(`Anthropic ${response.status}: ${errText.slice(0, 400)}`);
   }
   const data = await response.json();
+  if (data.stop_reason === 'refusal') throw new Error(`Model declined (${data.stop_details?.category || 'no category'})`);
   const toolUse = data.content.find(b => b.type === 'tool_use' && b.name === 'report_findings');
   if (!toolUse?.input) throw new Error('No tool_use in response');
   return {
@@ -174,7 +178,9 @@ async function runFixture(name) {
   const text = readFileSync(path, 'utf-8');
   const parsed = parseTranscript(text);
   const transcriptForUser = JSON.stringify(parsed.turns.map(t => ({ index: t.index, role: t.role, text: t.text })));
+  const t0 = Date.now();
   const { findings: rawFindings, usage, stopReason } = await callAnthropic(transcriptForUser);
+  console.log(`[${name} ${((Date.now() - t0) / 1000).toFixed(1)}s out=${usage.output_tokens}]`);
   const { kept, dropped } = applyVerifier(rawFindings, parsed.turns);
   const codeBuckets = {};
   for (const f of kept) {
@@ -190,10 +196,11 @@ async function runFixture(name) {
     dropRate,
     codeBuckets,
     stopReason,
-    cost: (usage.input_tokens || 0) / 1e6 * 0.80
-        + (usage.cache_creation_input_tokens || 0) / 1e6 * 1.60
-        + (usage.cache_read_input_tokens || 0) / 1e6 * 0.08
-        + (usage.output_tokens || 0) / 1e6 * 4.00,
+    // Haiku 5.5 rates, prompts of 100K tokens or fewer; see estimateUsd in functions/api/analyze.js.
+    cost: (usage.input_tokens || 0) / 1e6 * 0.10
+        + (usage.cache_creation_input_tokens || 0) / 1e6 * 0.20
+        + (usage.cache_read_input_tokens || 0) / 1e6 * 0.01
+        + (usage.output_tokens || 0) / 1e6 * 0.50,
   };
 }
 

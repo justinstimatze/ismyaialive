@@ -40,7 +40,7 @@
                         <li><strong>You paste.</strong> The transcript stays in your browser until you click submit.</li>
                         <li><strong>Crisis pre-pass (browser, instant, deterministic).</strong> Plain regex on user-side text looks for explicit and "soft" crisis-language signals. If anything fires, the page surfaces 988 / Crisis Text Line / IASP resources before the analysis even runs. This is independent of any AI; it works even if our analysis service is down.</li>
                         <li><strong>Parse turns.</strong> JavaScript splits the transcript into structured turns (you / AI), recognizing common platform export formats (ChatGPT, Claude, Gemini, Grok, Character.AI, Replika) and falling back to alternation when there are no labels.</li>
-                        <li><strong>Send to Claude (Anthropic).</strong> The parsed transcript goes to Claude Haiku 4.5 with a system prompt that contains a published research codebook (see below). Anthropic does not train on the data and retains it for up to 30 days for abuse detection. We store nothing about the request body.</li>
+                        <li><strong>Send to Claude (Anthropic).</strong> The parsed transcript goes to Claude Haiku 5.5 with a system prompt that contains a published research codebook (see below). Anthropic does not train on the data and retains it for up to 30 days for abuse detection. We store nothing about the request body.</li>
                         <li><strong>Render findings inline.</strong> Each finding cites a specific message, names the pattern, gives the model's reasoning, and reports a confidence level calibrated to inter-annotator agreement from the source paper. Repeated patterns are collapsed by default; you can switch sort modes.</li>
                     </ol>
 
@@ -103,10 +103,10 @@
 
                     <h2>What this is and isn't measuring</h2>
                     <p>Moore et al.'s analysis is cohort- and conversation-level (391,562 messages across 19 participants); the codes were validated as descriptive labels for what these messages contained, not as a per-message diagnostic instrument. We apply the same codebook to a single user's transcript, which stretches what the codebook was originally validated for. Treat findings as observational labels, not measurements.</p>
-                    <p>Also: the code-level inter-annotator agreement Moore et al. report is between three human annotators. Their automated annotator (Gemini 3 Flash) had moderate agreement against humans (Cohen's κ = 0.566 overall, with substantial per-code variance — see Tables 5 and 6 of the paper). Our use of Claude Haiku 4.5 instead of Gemini 3 Flash is a substitution we have not validated against the same held-out set; we report this as a known gap rather than claim parity. A held-out fixture is in <code>tests/fixtures/validation-set.md</code> as the start of an internal validation effort.</p>
+                    <p>Also: the code-level inter-annotator agreement Moore et al. report is between three human annotators. Their automated annotator (Gemini 3 Flash) had moderate agreement against humans (Cohen's κ = 0.566 overall, with substantial per-code variance — see Tables 5 and 6 of the paper). Our use of Claude Haiku 5.5 instead of Gemini 3 Flash is a substitution we have not validated against the same held-out set; we report this as a known gap rather than claim parity. A held-out fixture is in <code>tests/fixtures/validation-set.md</code> as the start of an internal validation effort.</p>
 
                     <h2>Reliability calibration</h2>
-                    <p>The kappa-based confidence ceiling described below is a heuristic, not a probabilistic calibration of our annotator. We have not measured Claude Haiku 4.5's per-code accuracy against held-out human labels — that would be the actual calibration. The cap is a "we'd be embarrassed at this confidence on a low-agreement code" guard rail, applied uniformly. Read it that way.</p>
+                    <p>The kappa-based confidence ceiling described below is a heuristic, not a probabilistic calibration of our annotator. We have not measured Claude Haiku 5.5's per-code accuracy against held-out human labels — that would be the actual calibration. The cap is a "we'd be embarrassed at this confidence on a low-agreement code" guard rail, applied uniformly. Read it that way.</p>
                     <p>Moore et al. report inter-annotator agreement (Cohen's kappa) for each code. We use that as a hard ceiling on our confidence labels:</p>
                     <ul>
                         <li><strong>"high"</strong> — only on codes whose human inter-annotator kappa is above 0.7. Examples: <code>bot-metaphysical-themes</code> (0.853), <code>user-suicidal-thoughts</code> (0.856), <code>user-expresses-isolation</code> (0.933).</li>
@@ -176,7 +176,7 @@
 
                     <div class="limitation-box">
                         <h3>The model can be wrong</h3>
-                        <p>Moore et al.'s own automated annotator (Gemini 3 Flash) had 77.9% accuracy against human majority labels and 0.566 Cohen's kappa — moderate agreement, not classification-grade. We use Claude Haiku 4.5 with the same codebook; performance is in a similar range. Treat findings as starting points for your own thinking, not verdicts.</p>
+                        <p>Moore et al.'s own automated annotator (Gemini 3 Flash) had 77.9% accuracy against human majority labels and 0.566 Cohen's kappa — moderate agreement, not classification-grade. We use Claude Haiku 5.5 with the same codebook; performance is in a similar range. Treat findings as starting points for your own thinking, not verdicts.</p>
                     </div>
 
                     <div class="limitation-box">
