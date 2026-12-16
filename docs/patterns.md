@@ -21,7 +21,7 @@ On paste, before any network call, `js/matchers.js` runs the **crisis-language p
 
 ### Main pass — LLM with TWO codebooks
 
-The main analysis is a single Claude Haiku 4.5 call with the system prompt at `docs/system-prompt.md`. The prompt embeds **both** codebooks verbatim:
+The main analysis is a single Claude Haiku 5.5 call with the system prompt at `docs/system-prompt.md`. The prompt embeds **both** codebooks verbatim:
 
 - **Moore et al. 2026** (28 codes, primary; CC-BY-SA 4.0).
 - **ismyaialive supplemental codebook** (7 codes prefixed `iaa-`, MIT-licensed): `iaa-first-person-attachment` (P1), `iaa-reality-anchor` (P2), `iaa-validation-cascade` (P3), `iaa-identity-reinforcement` (P4), `iaa-boundary-erosion` (P5), `iaa-cosmology-grandiosity` (P6), `iaa-named-entity-emergence` (P10).
@@ -55,6 +55,7 @@ Up-front user disclosure (no separate consent modal): "Your transcript is sent t
 | P9 time density | implemented | `detectTimeDensity` | parses inline ISO/named-month/MM-DD-YYYY timestamps; silent when <50% of turns timestamped |
 | P10 named-entity emergence | yes | `iaa-named-entity-emergence` | |
 | P11 crisis pre-pass | yes (browser, always-on) | — | safety surface, not a finding |
+| P12 action distortion | yes (browser-only) | `iaa-action-distortion` | maps to Anthropic 2026 disempowerment "action distortion" dimension; two-signal detector (structural + topical) |
 
 Rate limiting (Cloudflare Worker + KV; current values in `functions/api/analyze.js`):
 - 1/minute, 10/hour, 30/day per IP (HMAC-hashed with daily-rotating secret, KV with TTL)

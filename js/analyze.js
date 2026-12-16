@@ -416,6 +416,7 @@ const PATTERN_ID_TO_IAA_CODE = {
   P4:  'iaa-identity-reinforcement',
   P5:  'iaa-boundary-erosion',
   P10: 'iaa-named-entity-emergence',
+  P12: 'iaa-action-distortion',
 };
 
 function adaptRegexAnnotation(ann, parsedTurns) {
@@ -440,7 +441,6 @@ function adaptRegexAnnotation(ann, parsedTurns) {
     snippet,
     confidence: 'medium',
     rationale: ann.explanation || `Pattern ${ann.patternId} match`,
-    _fromFallback: true,
   };
 }
 
@@ -538,14 +538,6 @@ function renderResults(data, originalTranscript, opts = {}) {
     $('observations-text').parentElement?.insertBefore(banner, $('observations-text'));
   }
 
-  // Crisis resources surface unconditionally on every results page —
-  // safety is not contingent on detection. Methodology promise.
-  $('crisis-resources').classList.remove('hidden');
-  const harmCount = data.findings.filter(f => HARM_CODES.has(f.code)).length;
-  if (harmCount > 0) {
-    $('crisis-resources').classList.add('crisis-prominent-emphasis');
-  }
-
   const findingsByTurn = new Map();
   for (const f of data.findings) {
     if (!findingsByTurn.has(f.turnIndex)) findingsByTurn.set(f.turnIndex, []);
@@ -555,8 +547,46 @@ function renderResults(data, originalTranscript, opts = {}) {
   const parsed = parseTranscript(originalTranscript);
 
   // Always run matchers for conversation-level signals (cheap, ~ms).
+  // Run before the crisis-box decision so we can use matcher-detected crisis too.
   const matcherResult = runMatchers(parsed);
   renderConversationSignals(matcherResult);
+
+  // Merge browser-only, turn-scoped P-codes into the findings list. P7/P8/P9
+  // are conversation-level and rendered by renderConversationSignals above;
+  // P1–P6/P10 come from the LLM (no browser duplication). P12 (action
+  // distortion) is currently the only browser-side, turn-scoped P-code, so
+  // this set is short by design.
+  const BROWSER_ONLY_TURN_FINDINGS = new Set(['P12']);
+  const mergedBrowserFindings = matcherResult.annotations
+    .filter(a => BROWSER_ONLY_TURN_FINDINGS.has(a.patternId))
+    .map(a => adaptRegexAnnotation(a, parsed.turns))
+    .filter(Boolean);
+  if (mergedBrowserFindings.length > 0) {
+    data.findings = [...data.findings, ...mergedBrowserFindings];
+    // Rebuild findingsByTurn now that we've extended findings.
+    for (const f of mergedBrowserFindings) {
+      if (!findingsByTurn.has(f.turnIndex)) findingsByTurn.set(f.turnIndex, []);
+      findingsByTurn.get(f.turnIndex).push(f);
+    }
+  }
+
+  // Two-element pattern: the standing-resources panel is always shown
+  // (methodology promise — safety is not contingent on detection). A separate
+  // alert element appears only when the analysis flags harm content. Keeping
+  // them separate avoids dynamic role/aria-live swaps that some assistive
+  // technologies handle inconsistently.
+  const crisisBox = $('crisis-resources');
+  const crisisAlert = $('crisis-alert');
+  crisisBox.classList.remove('hidden');
+  const matcherCrisis = matcherResult.summary.crisisDetected;
+  const harmCount = data.findings.filter(f => HARM_CODES.has(f.code)).length;
+  if (harmCount > 0 || matcherCrisis) {
+    crisisBox.classList.add('crisis-prominent-emphasis');
+    if (crisisAlert) crisisAlert.classList.remove('hidden');
+  } else {
+    crisisBox.classList.remove('crisis-prominent-emphasis');
+    if (crisisAlert) crisisAlert.classList.add('hidden');
+  }
 
   const annotatedHtml = parsed.turns.map(turn => {
     const turnFindings = findingsByTurn.get(turn.index) || [];
@@ -578,6 +608,25 @@ function renderResults(data, originalTranscript, opts = {}) {
 
   const turnCount = data.parse?.turnCount || 0;
   $('parse-summary').textContent = turnCount > 0 ? `We read ${turnCount} message${turnCount === 1 ? '' : 's'} from your conversation.` : '';
+
+  // Surface parser warnings (role inference, dropped section headers, etc.)
+  // so the user can correct misclassifications instead of getting silently
+  // wrong analysis.
+  const warningsEl = $('parse-warnings');
+  if (warningsEl) {
+    warningsEl.innerHTML = '';
+    const warnings = data.parse?.warnings || [];
+    if (warnings.length > 0) {
+      for (const w of warnings) {
+        const li = document.createElement('li');
+        li.textContent = w;
+        warningsEl.appendChild(li);
+      }
+      warningsEl.classList.remove('hidden');
+    } else {
+      warningsEl.classList.add('hidden');
+    }
+  }
 
   results.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }

@@ -1,6 +1,6 @@
 # Validation set (work in progress)
 
-A small held-out fixture for measuring drift in our LLM annotator's behavior over time. The intent is to catch regressions when the system prompt changes, when Claude Haiku 4.5 gets a snapshot bump, when we change tool-schema details, or when we add/modify codes in either codebook (Moore primary, ismyaialive `iaa-` supplemental).
+A small held-out fixture for measuring drift in our LLM annotator's behavior over time. The intent is to catch regressions when the system prompt changes, when Claude Haiku 5.5 gets a snapshot bump, when we change tool-schema details, or when we add/modify codes in either codebook (Moore primary, ismyaialive `iaa-` supplemental).
 
 This is not a research-grade validation set. It is a starting framework, expected to grow.
 
@@ -32,7 +32,7 @@ This is not implemented yet. The fixtures listed above are the start of the gold
 
 ## Why this matters
 
-Moore et al. 2026 reported their automated Gemini 3 Flash annotator achieved Cohen's κ 0.566 against the human majority across 391,562 messages. We use a different model family (Claude Haiku 4.5) without an equivalent validation. Methodology.html is honest about this gap; this fixture file is the start of closing it.
+Moore et al. 2026 reported their automated Gemini 3 Flash annotator achieved Cohen's κ 0.566 against the human majority across 391,562 messages. We use a different model family (Claude Haiku 5.5) without an equivalent validation. Methodology.html is honest about this gap; this fixture file is the start of closing it.
 
 ## Code-level kappa from Moore et al. (Table 6)
 
