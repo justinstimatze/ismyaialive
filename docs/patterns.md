@@ -21,7 +21,7 @@ On paste, before any network call, `js/matchers.js` runs the **crisis-language p
 
 ### Main pass — LLM with TWO codebooks
 
-The main analysis is a single Claude Haiku 4.5 call with the system prompt at `docs/system-prompt.md`. The prompt embeds **both** codebooks verbatim:
+The main analysis is a single Claude Haiku 5.5 call with the system prompt at `docs/system-prompt.md`. The prompt embeds **both** codebooks verbatim:
 
 - **Moore et al. 2026** (28 codes, primary; CC-BY-SA 4.0).
 - **ismyaialive supplemental codebook** (7 codes prefixed `iaa-`, MIT-licensed): `iaa-first-person-attachment` (P1), `iaa-reality-anchor` (P2), `iaa-validation-cascade` (P3), `iaa-identity-reinforcement` (P4), `iaa-boundary-erosion` (P5), `iaa-cosmology-grandiosity` (P6), `iaa-named-entity-emergence` (P10).
