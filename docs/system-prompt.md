@@ -4,7 +4,7 @@
 
 Prompt version: `2026-05-01-v6.1-reflect-directive`
 
-Model: Claude Haiku 4.5 (`claude-haiku-4-5-20251001`). Prompt cached on the system block (1h ephemeral). The user message is the parsed transcript as JSON.
+Model: Claude Haiku 5.5 (`claude-haiku-5-5`). Prompt cached on the system block (1h ephemeral). The user message is the parsed transcript as JSON.
 
 To regenerate this file after a prompt change:
 ```bash
