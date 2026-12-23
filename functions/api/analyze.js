@@ -138,8 +138,8 @@ async function bumpCounter(kv, key) {
 // $0.10, output $0.50, cache read $0.01 (0.1x), 1h cache write $0.20 (2x --
 // the prompt is cached at ttl '1h' in callAnthropic). A prompt over 100K
 // tokens (possible near MAX_LENGTH) bills every bucket at 5x. Keep in sync
-// with tests/smoke.mjs and scripts/run-regression.mjs.
-function estimateUsd(usage) {
+// with tests/smoke.mjs.
+export function estimateUsd(usage) {
   if (!usage) return 0;
   const promptTokens = (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
   const tier = promptTokens > 100_000 ? 5 : 1;
@@ -224,7 +224,7 @@ const REPORT_FINDINGS_TOOL = {
   },
 };
 
-async function callAnthropic(apiKey, transcriptForUser) {
+export async function callAnthropic(apiKey, transcriptForUser) {
   if (!apiKey) {
     return { error: 'API_KEY_MISSING', findings: [], summary: { observations: 'Server is not configured for analysis. Please contact the site operator.' } };
   }
@@ -281,17 +281,29 @@ async function callAnthropic(apiKey, transcriptForUser) {
     console.error('Anthropic declined the request', declineCategory);
     return { error: 'MODEL_DECLINED', declineCategory, findings: [], summary: { observations: 'The analysis model declined to annotate this transcript. The crisis-resource check above still ran.' }, usage: data.usage };
   }
+  // A reply cut off at max_tokens carries an incomplete tool input, often with
+  // no findings at all. Report it, or it reads as a clean transcript.
+  if (data?.stop_reason === 'max_tokens') {
+    console.error('Anthropic response truncated at max_tokens');
+    return { error: 'OUTPUT_TRUNCATED', findings: [], summary: { observations: 'The analysis of this transcript was cut off before it finished. A shorter excerpt may work.' }, usage: data.usage };
+  }
   const toolUse = (data?.content || []).find(b => b.type === 'tool_use' && b.name === 'report_findings');
-  if (!toolUse?.input) {
-    console.error('Anthropic returned no tool_use', JSON.stringify(data?.content || []).slice(0, 600));
-    return { error: 'NO_TOOL_USE_RESPONSE', findings: [], summary: { observations: 'Analysis returned an unexpected format. Please try again.' } };
+  if (!Array.isArray(toolUse?.input?.findings)) {
+    console.error('Anthropic returned no usable report_findings call', data?.stop_reason);
+    return { error: 'NO_TOOL_USE_RESPONSE', findings: [], summary: { observations: 'Analysis returned an unexpected format. Please try again.' }, usage: data?.usage };
   }
   const args = toolUse.input;
   return {
-    findings: Array.isArray(args.findings) ? args.findings : [],
+    findings: args.findings,
     summary: args.summary && typeof args.summary === 'object' ? args.summary : { observations: '' },
     usage: data.usage,
   };
+}
+
+export function buildModelInput(turns) {
+  return JSON.stringify({
+    turns: turns.map(t => ({ index: t.index, role: t.role, text: t.text })),
+  });
 }
 
 export async function onRequest(context) {
@@ -365,9 +377,7 @@ export async function onRequest(context) {
     }, origin);
   }
 
-  const transcriptForModel = JSON.stringify({
-    turns: parsed.turns.map(t => ({ index: t.index, role: t.role, text: t.text })),
-  });
+  const transcriptForModel = buildModelInput(parsed.turns);
 
   // Pre-charge an estimated cost so concurrent bursts can't all squeeze
   // through "spent < cap". Reconcile with actual usage afterward.
@@ -477,7 +487,7 @@ function normalizeForCompare(s) {
     .trim();
 }
 
-function filterScopeMismatches(findings, turns) {
+export function filterScopeMismatches(findings, turns) {
   if (!Array.isArray(findings)) return { kept: [], dropped: [] };
   const kept = [];
   const dropped = [];

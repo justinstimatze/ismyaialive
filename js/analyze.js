@@ -524,11 +524,6 @@ function renderResults(data, originalTranscript, opts = {}) {
   const results = $('results');
   results.classList.remove('hidden');
 
-  if (data.error && !data.findings) {
-    showError(data.summary?.observations || 'Analysis service is temporarily unavailable. Please try again.');
-    return;
-  }
-
   $('observations-text').textContent = data.summary?.observations || '';
 
   if (opts.fallbackBanner) {
@@ -700,6 +695,13 @@ function setupForm() {
       }
       if (status >= 400 && !data.findings) {
         showError(data.summary?.observations || data.error || 'Something went wrong. Please try again.');
+        return;
+      }
+      // The Worker reports a failed analysis as a 200 with `error` set and an
+      // empty findings list. Rendering that would say "No matched patterns".
+      if (data.error) {
+        const reason = data.summary?.observations || 'Analysis service is temporarily unavailable.';
+        runFallback(text, `${reason} Showing browser-only regex matches instead.`);
         return;
       }
       renderResults(data, text);

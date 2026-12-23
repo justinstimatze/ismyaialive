@@ -42,6 +42,26 @@ test('a refusal counts one analysis and one decline under its category', async (
   assert.equal(kv.store.get(`stats:declined:${day}:general_harms`), '1');
 });
 
+test('a reply cut off at max_tokens is an error, not an empty result', async () => {
+  mockAnthropic({
+    stop_reason: 'max_tokens',
+    content: [{ type: 'tool_use', name: 'report_findings', input: {} }],
+    usage: { input_tokens: 10, output_tokens: 24000 },
+  });
+  const res = await post(fakeKv());
+  assert.equal(res.error, 'OUTPUT_TRUNCATED');
+  assert.ok(res.crisis, 'crisis pre-pass result still returned');
+});
+
+test('a tool call without a findings list is an error, not an empty result', async () => {
+  mockAnthropic({
+    stop_reason: 'tool_use',
+    content: [{ type: 'tool_use', name: 'report_findings', input: {} }],
+    usage: { input_tokens: 10, output_tokens: 5 },
+  });
+  assert.equal((await post(fakeKv())).error, 'NO_TOOL_USE_RESPONSE');
+});
+
 test('a normal analysis counts an analysis and no decline', async () => {
   const kv = fakeKv();
   mockAnthropic({
