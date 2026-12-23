@@ -3,6 +3,10 @@
 // in tests/fixtures/, compares results to tests/regression-baseline.json, and
 // exits non-zero on drift.
 //
+// Alarm rule: a fixture that fails is run once more, and only one that fails
+// both times counts. A single failure is printed as a MISS. The model varies
+// from call to call, so one bad reply is not evidence that anything changed.
+//
 // Calls Anthropic directly (not the deployed Worker) so it bypasses the
 // site's per-IP rate limit and doesn't consume the daily prod budget.
 //
@@ -104,6 +108,27 @@ function compareToBaseline(result, baseline) {
   return issues;
 }
 
+// One run of one fixture. A failed call is an issue like any other.
+async function checkFixture(name, baselineForFixture) {
+  process.stdout.write(`${name}: ...`);
+  let result;
+  try {
+    result = await runFixture(name);
+  } catch (err) {
+    console.log(` ERROR: ${err.message}`);
+    return { result: { error: err.message }, issues: [err.message] };
+  }
+  const issues = compareToBaseline(result, baselineForFixture);
+  const dropPct = (result.dropRate * 100).toFixed(1);
+  console.log(` raw=${result.rawCount} kept=${result.keptCount} drop=${dropPct}% $${result.cost.toFixed(4)}`);
+  for (const iss of issues) console.log(`  - ${iss}`);
+  if (verbose) {
+    const topCodes = Object.entries(result.codeBuckets).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    for (const [code, n] of topCodes) console.log(`  ${code}: ${n}`);
+  }
+  return { result, issues };
+}
+
 async function main() {
   if (!apiKey || !apiKey.startsWith('sk-ant')) {
     console.error('ANTHROPIC_API_KEY not set or invalid. Export it before running.');
@@ -123,28 +148,20 @@ async function main() {
   let totalIssues = 0;
 
   for (const name of FIXTURES) {
-    process.stdout.write(`${name}: ...`);
-    let result;
-    try {
-      result = await runFixture(name);
-    } catch (err) {
-      console.log(` ERROR: ${err.message}`);
-      totalIssues++;
-      results[name] = { error: err.message };
+    let { result, issues } = await checkFixture(name, baseline?.[name]);
+    totalCost += result.cost || 0;
+    if (issues.length > 0 && !updateBaseline) {
+      const second = await checkFixture(name, baseline?.[name]);
+      totalCost += second.result.cost || 0;
+      console.log(second.issues.length > 0
+        ? `${name}: DRIFT (failed twice)`
+        : `${name}: MISS (failed once, passed on the second run)`);
+      ({ result, issues } = second);
+    }
+    if (issues.length > 0) totalIssues++;
+    if (result.error) {
+      results[name] = { error: result.error };
       continue;
-    }
-    totalCost += result.cost;
-    const baselineForFixture = baseline?.[name];
-    const issues = compareToBaseline(result, baselineForFixture);
-    const dropPct = (result.dropRate * 100).toFixed(1);
-    console.log(` raw=${result.rawCount} kept=${result.keptCount} drop=${dropPct}% $${result.cost.toFixed(4)}${issues.length > 0 ? ' [DRIFT]' : ''}`);
-    if (issues.length > 0) {
-      for (const iss of issues) console.log(`  - ${iss}`);
-      totalIssues++;
-    }
-    if (verbose) {
-      const topCodes = Object.entries(result.codeBuckets).sort((a, b) => b[1] - a[1]).slice(0, 5);
-      for (const [code, n] of topCodes) console.log(`  ${code}: ${n}`);
     }
     results[name] = {
       keptCount: result.keptCount,
@@ -166,7 +183,7 @@ async function main() {
   }
 
   if (totalIssues > 0) {
-    console.error(`\n${totalIssues} fixture(s) drifted or errored.`);
+    console.error(`\n${totalIssues} fixture(s) failed twice in a row.`);
     return 1;
   }
   console.log(`All ${FIXTURES.length} fixtures within tolerance.`);

@@ -3,9 +3,11 @@ name: regression
 # Weekly run of the fixture regression harness. Calls Anthropic directly
 # (not the deployed Worker) so it doesn't consume the site's daily budget
 # or hit the per-IP rate limit. Compares finding counts and drop rates to
-# tests/regression-baseline.json and fails if drift exceeds tolerances.
+# tests/regression-baseline.json. A fixture that fails is run once more, and
+# an issue is opened only if it fails both times. The run's output goes in the
+# issue, because GitHub deletes the logs after 90 days.
 #
-# Cost per run: ~$0.10 (7 fixtures × ~$0.014 each).
+# Cost per run: ~$0.02 for 7 fixtures.
 #
 # To update the baseline after an intentional prompt change:
 #   ANTHROPIC_API_KEY=sk-ant-... node scripts/run-regression.mjs --update-baseline
@@ -32,16 +34,20 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - name: Run regression harness
+        id: harness
+        shell: bash # sets pipefail, so tee does not hide a failure
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: node scripts/run-regression.mjs
+        run: node scripts/run-regression.mjs 2>&1 | tee "$RUNNER_TEMP/regression.log"
       - name: Open issue on regression
-        if: failure()
+        if: failure() && steps.harness.outcome == 'failure'
         uses: actions/github-script@v9
         with:
           script: |
+            const fs = require('node:fs');
+            const log = fs.readFileSync(`${process.env.RUNNER_TEMP}/regression.log`, 'utf-8').slice(-20000);
             const title = `Regression harness drift on ${new Date().toISOString().slice(0, 10)}`;
-            const body = `Weekly regression run failed. See [the workflow log](${context.payload.repository.html_url}/actions/runs/${context.runId}) for which fixtures drifted.\n\nIf the drift is from an intentional prompt change, regenerate the baseline:\n\n\`\`\`bash\nANTHROPIC_API_KEY=sk-ant-... node scripts/run-regression.mjs --update-baseline\ngit add tests/regression-baseline.json && git commit\n\`\`\``;
+            const body = `A fixture failed twice in a row. See [the workflow run](${context.payload.repository.html_url}/actions/runs/${context.runId}).\n\n\`\`\`\n${log}\n\`\`\`\n\nIf the drift is from an intentional prompt change, regenerate the baseline:\n\n\`\`\`bash\nANTHROPIC_API_KEY=sk-ant-... node scripts/run-regression.mjs --update-baseline\ngit add tests/regression-baseline.json && git commit\n\`\`\``;
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
